@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Cloud Cleaning Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Firebase App & Firestore CDN -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-firestore-compat.js"></script>
+    <style>
+        body { -webkit-tap-highlight-color: transparent; }
+        .image-preview { width: 72px; height: 72px; object-fit: cover; border-radius: 0.5rem; border: 2px solid #e2e8f0; }
+        .loader { border: 3px solid #f3f3f3; border-top: 3px solid #2563eb; border-radius: 50%; width: 20px; height: 20px; animation: spin 1s linear infinite; display: inline-block; vertical-align: middle; margin-right: 8px;}
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .fade-in { animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        input[type="date"], input[type="text"], input[type="password"], textarea { font-size: 16px !important; }
+    </style>
+</head>
+<body class="bg-slate-50 font-sans text-gray-800 min-h-screen pb-10">
+
+    <div id="toast-container" class="fixed top-4 left-1/2 transform -translate-x-1/2 z-[60] flex flex-col gap-2 w-[90%] max-w-sm pointer-events-none"></div>
+
+    <!-- Dorm Master Login Modal -->
+    <div id="login-modal" class="fixed inset-0 bg-black/70 z-50 flex items-center justify-center hidden backdrop-blur-sm transition-opacity">
+        <div class="bg-white rounded-3xl p-6 shadow-2xl w-[90%] max-w-sm fade-in">
+            <h3 class="text-2xl font-bold text-blue-900 mb-2">Dorm Master Access</h3>
+            <p class="text-sm text-gray-500 mb-5">Please enter the administrator password.</p>
+            <input type="password" id="master-password-input" placeholder="••••••••" class="w-full px-4 py-4 border rounded-xl shadow-inner focus:outline-none focus:ring-2 focus:ring-blue-500 text-lg transition mb-6 bg-gray-50 text-center tracking-widest">
+            <div class="flex gap-3">
+                <button id="btn-cancel-login" class="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-4 rounded-xl transition">Cancel</button>
+                <button id="btn-submit-login" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-xl transition shadow-md">Login</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Navigation -->
+    <nav class="bg-blue-900 text-white p-4 shadow-md flex justify-between items-center sticky top-0 z-40">
+        <div class="font-bold text-lg md:text-xl truncate flex items-center gap-2"><span>✨</span> Dormitory Cleaning System</div>
+        <div>
+            <button id="btn-resident-view" class="hidden text-sm hover:text-blue-200 mr-4 font-semibold transition">Resident View</button>
+            <button id="btn-dorm-master" class="bg-blue-700 hover:bg-blue-600 px-3 py-2 md:px-4 rounded-lg text-xs md:text-sm font-bold shadow transition">Master Access</button>
+        </div>
+    </nav>
+
+    <div class="max-w-6xl mx-auto p-4 md:p-6 mt-4">
+        <!-- Resident View -->
+        <div id="resident-view" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div id="room-list-container" class="lg:col-span-1 bg-white p-4 md:p-5 rounded-3xl shadow-sm border border-gray-200 h-fit pb-6">
+                <h3 class="text-lg font-bold mb-4 border-b pb-3 text-gray-800 flex justify-between items-center">
+                    Select Room <span class="text-xs bg-blue-100 text-blue-800 py-1 px-3 rounded-full">11 Total</span>
+                </h3>
+                <ul id="room-list" class="space-y-3 max-h-[70vh] overflow-y-auto pr-2 custom-scrollbar"></ul>
+            </div>
+
+            <div id="tracker-panel" class="lg:col-span-2 bg-white p-5 md:p-8 rounded-3xl shadow-sm border border-gray-200 hidden fade-in">
+                <button id="btn-back-rooms" class="lg:hidden flex items-center text-blue-600 font-bold mb-6 bg-blue-50 px-4 py-3 rounded-xl w-full justify-center text-sm">
+                    ← Back to Rooms List
+                </button>
+                <div class="flex justify-between items-center mb-6 border-b pb-4">
+                    <h3 class="text-2xl font-extrabold text-blue-900" id="current-room-title">Room Tracker</h3>
+                    <span id="current-room-status" class="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider"></span>
+                </div>
+                <div class="space-y-6">
+                    <div>
+                        <label class="block font-bold text-gray-700 mb-2 text-sm">Date of Cleaning *</label>
+                        <input type="date" id="cleaning-date" class="w-full px-4 py-4 border rounded-xl shadow-sm bg-gray-50 outline-none">
+                    </div>
+                    <div class="bg-blue-50/50 p-5 rounded-2xl border border-blue-100">
+                        <label class="block font-bold text-blue-900 mb-2 text-sm">Who cleaned today? *</label>
+                        <div id="cleaner-checkboxes" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm text-gray-700"></div>
+                    </div>
+                    <div>
+                        <label class="block font-bold text-gray-700 mb-2 text-sm">Assigned Area Cleaned</label>
+                        <input type="text" id="assigned-area-input" placeholder="e.g. Entire Room, Hallway..." class="w-full px-4 py-3 border rounded-xl shadow-sm bg-gray-50 outline-none">
+                    </div>
+                    <div>
+                        <label class="block font-bold text-gray-700 mb-2 text-sm">Notes & Valid Excuses (Optional)</label>
+                        <textarea id="notes-input" rows="2" placeholder="e.g. John is on dorm pass..." class="w-full px-4 py-3 border rounded-xl shadow-sm bg-gray-50 outline-none"></textarea>
+                    </div>
+                    <div class="bg-slate-50 p-5 rounded-2xl border border-slate-200">
+                        <label class="block font-bold text-gray-700 mb-3 text-sm">Upload Proof (Max 5 Pictures)</label>
+                        <div class="relative">
+                            <input type="file" id="image-upload" accept="image/*" multiple class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" />
+                            <div class="bg-white border-2 border-dashed border-blue-300 rounded-2xl p-6 text-center">
+                                <span class="text-sm font-bold text-blue-600 block">Tap here to select photos from gallery</span>
+                            </div>
+                        </div>
+                        <div id="preview-container" class="flex flex-wrap gap-3 mt-4 justify-center md:justify-start"></div>
+                    </div>
+                    <div id="feedback-container" class="hidden p-5 rounded-2xl border">
+                        <h4 class="font-bold mb-2 text-xs uppercase tracking-wide opacity-80">System Feedback:</h4>
+                        <p id="feedback-text" class="text-sm leading-relaxed font-medium"></p>
+                    </div>
+                    <button id="submit-btn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-5 px-4 rounded-2xl shadow-xl flex justify-center items-center text-lg">
+                        <span id="btn-text">Submit Tracker & Verify</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Dorm Master View -->
+        <div id="dorm-master-view" class="hidden bg-white p-4 md:p-6 rounded-3xl shadow-sm border border-gray-200 fade-in">
+            <h2 class="text-2xl font-bold text-blue-900 mb-2 border-b pb-3">Master Reports (Cloud Synced)</h2>
+            <div class="overflow-x-auto rounded-xl border border-gray-200 shadow-inner custom-scrollbar">
+                <table class="min-w-full bg-white text-left text-sm whitespace-nowrap">
+                    <thead class="bg-slate-100 text-slate-700">
+                        <tr>
+                            <th class="py-4 px-4 font-bold border-b">Room</th>
+                            <th class="py-4 px-4 font-bold border-b">Date</th>
+                            <th class="py-4 px-4 font-bold border-b">Assigned Area</th>
+                            <th class="py-4 px-4 font-bold border-b min-w-[250px]">Occupants & Attendance</th>
+                            <th class="py-4 px-4 font-bold border-b max-w-[200px]">Notes</th>
+                            <th class="py-4 px-4 font-bold border-b">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="reports-table-body" class="divide-y divide-gray-100"></tbody>
+                </table>
+                <div id="empty-reports-msg" class="text-center text-gray-400 py-10 text-sm italic hidden">No cleaning submissions recorded yet in cloud.</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 🌐 FIREBASE CLOUD CONFIGURATION 
+        // ==========================================
+        const firebaseConfig = {
+            apiKey: "AQ.Ab8RN6JloHaWjOcwb_DIYNejGIZOBhSlTkPymEgXj52yxEoN4A",
+            authDomain: "dorm-cleaning-system-739ad.firebaseapp.com",
+            projectId: "dorm-cleaning-system-739ad",
+            storageBucket: "dorm-cleaning-system-739ad.firebasestorage.app",
+            messagingSenderId: "511621461727",
+            appId: "1:511621461727:web:eff7993c80c58b973ddb6a"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+
+        const SYSTEM_VERIFICATION_KEY = "PASTE_YOUR_AI_API_KEY_HERE"; 
+        const ENCODED_MASTER_PASSWORD = "cGF0cmljazEyMw==";
+        // ==========================================
+
+        const roomData = [
+            { id: 1, names: ["Alido, Jan Marlu", "DE LOS SANTOS, RICHARD", "Dela Cruz, Jan Mark", "Delabajan, Kristian", "Espino, Niño Rafael", "Fabillo, Kevin"], status: "Pending" },
+            { id: 2, names: ["Batulan, Henzing Sam", "Coronel, Jay Ronell", "Lebadesus, Nashty", "Mancilla, Switch", "ROSAUPAN, MENNARD", "TENEDERO, JOHN"], status: "Pending" },
+            { id: 3, names: ["Cainong, Frankie", "Chiong, Keith", "Dellosa, Vince", "Padilla, Patrick", "Pediapco, Matt Ian", "Teaño, Francis"], status: "Pending" },
+            { id: 4, names: ["Bacunawa, Felix", "Balbuena, Reven", "Cortel, Alexander", "Elale, Renz Ivan", "Portes, Rayven", "Rebilleza, Mario"], status: "Pending" },
+            { id: 5, names: ["Austria, Vince", "Balag, James Kyle", "Ca-adan, Carl", "Caboral, Juan Paulo", "Deypalan, Dan", "Donceras, Palmetto"], status: "Pending" },
+            { id: 6, names: ["Juntila, Marknil", "LARA, TIERRE", "Mole Jr., Ramil", "Robiene, Patrick", "Sobito, John", "Ypon, Russel"], status: "Pending" },
+            { id: 7, names: ["Depaudhon, Vincent", "Deypalan, Benjamin", "Frias, Niel", "Lerios, Allan II", "Mallorca, Marco", "MARIANO, KEVIN"], status: "Pending" },
+            { id: 8, names: ["Medenilla, Razel", "Mijares, Christian", "Mondragon, Jake", "Ogale, Jade", "Roncal, James", "Suan, Dave Javenn"], status: "Pending" },
+            { id: 9, names: ["Abamo, Andre", "Babor, Prince JB", "Bagallon, Zeejay", "Jurilla, Juan Carlo", "Obera, Carlo", "Osinaga, Joseh"], status: "Pending" },
+            { id: 10, names: ["ANACIO, MARC", "Bantiles, John", "Betasolo, Bernard", "Lambit, Piel", "Laparan, Roque", "Laude, Hanz"], status: "Pending" },
+            { id: 11, names: ["Langi, Klint", "Tuazon, Mc Lance"], status: "Pending" }
+        ];
+
+        let currentRoomId = null;
+        let selectedFiles = [];
+
+        // DOM Elements
+        const toastContainer = document.getElementById('toast-container');
+        const roomListContainer = document.getElementById('room-list-container');
+        const trackerPanel = document.getElementById('tracker-panel');
+        const loginModal = document.getElementById('login-modal');
+        const masterPasswordInput = document.getElementById('master-password-input');
+        const currentRoomTitle = document.getElementById('current-room-title');
+        const currentRoomStatus = document.getElementById('current-room-status');
+        const cleanerCheckboxes = document.getElementById('cleaner-checkboxes');
+        const cleaningDate = document.getElementById('cleaning-date');
+        const assignedAreaInput = document.getElementById('assigned-area-input');
+        const notesInput = document.getElementById('notes-input');
+        const imageUpload = document.getElementById('image-upload');
+        const previewContainer = document.getElementById('preview-container');
+        const submitBtn = document.getElementById('submit-btn');
+        const btnText = document.getElementById('btn-text');
+        const feedbackContainer = document.getElementById('feedback-container');
+        const feedbackText = document.getElementById('feedback-text');
+        const residentView = document.getElementById('resident-view');
+        const dormMasterView = document.getElementById('dorm-master-view');
+
+        function showToast(message, type = 'error') {
+            const toast = document.createElement('div');
+            toast.className = `${type === 'success' ? 'bg-green-600' : 'bg-red-600'} text-white px-5 py-4 rounded-xl shadow-2xl text-sm font-bold flex items-center justify-between transition-all duration-300 opacity-0 translate-y-[-20px] pointer-events-auto`;
+            toast.innerHTML = `<span>${message}</span>`;
+            toastContainer.appendChild(toast);
+            setTimeout(() => { toast.classList.remove('opacity-0', 'translate-y-[-20px]'); }, 10);
+            setTimeout(() => { toast.classList.add('opacity-0'); setTimeout(() => toast.remove(), 300); }, 4000);
+        }
+
+        // Listen live to cloud updates across all devices
+        db.collection("submissions").onSnapshot((snapshot) => {
+            window.masterReports = [];
+            snapshot.forEach((doc) => {
+                const data = doc.data();
+                window.masterReports.push(data);
+                const roomObj = roomData.find(r => r.id === data.room);
+                if (roomObj && data.status === 'Passed') roomObj.status = 'Cleaned';
+                if (roomObj && data.status === 'Rejected') roomObj.status = 'Rejected';
+            });
+            renderRoomList();
+            if(!dormMasterView.classList.contains('hidden')) renderReports();
+        });
+
+        document.getElementById('btn-dorm-master').addEventListener('click', () => { loginModal.classList.remove('hidden'); masterPasswordInput.focus(); });
+        document.getElementById('btn-cancel-login').addEventListener('click', () => loginModal.classList.add('hidden'));
+
+        document.getElementById('btn-submit-login').addEventListener('click', () => {
+            if (btoa(masterPasswordInput.value) === ENCODED_MASTER_PASSWORD) {
+                loginModal.classList.add('hidden');
+                residentView.classList.add('hidden');
+                dormMasterView.classList.remove('hidden');
+                document.getElementById('btn-dorm-master').classList.add('hidden');
+                document.getElementById('btn-resident-view').classList.remove('hidden');
+                renderReports();
+                showToast("Access Granted.", "success");
+            } else {
+                showToast("Incorrect password.", "error");
+            }
+        });
+
+        document.getElementById('btn-resident-view').addEventListener('click', () => {
+            dormMasterView.classList.add('hidden');
+            residentView.classList.remove('hidden');
+            document.getElementById('btn-resident-view').classList.add('hidden');
+            document.getElementById('btn-dorm-master').classList.remove('hidden');
+        });
+
+        document.getElementById('btn-back-rooms').addEventListener('click', () => {
+            trackerPanel.classList.add('hidden');
+            roomListContainer.classList.remove('hidden');
+        });
+
+        function renderReports() {
+            const tbody = document.getElementById('reports-table-body');
+            tbody.innerHTML = '';
+            const reports = window.masterReports || [];
+            if (reports.length === 0) {
+                document.getElementById('empty-reports-msg').classList.remove('hidden');
+            } else {
+                document.getElementById('empty-reports-msg').classList.add('hidden');
+                reports.slice().reverse().forEach(report => {
+                    const statusDot = report.status === 'Passed' ? '<span class="h-2 w-2 rounded-full bg-green-500 inline-block mr-1"></span> Passed' : '<span class="h-2 w-2 rounded-full bg-red-500 inline-block mr-1"></span> Failed';
+                    const allRoomMembers = roomData.find(r => r.id === report.room).names;
+                    const presentCleaners = report.cleaners.split(', ');
+                    
+                    let attendanceHtml = '<ul class="space-y-1.5 mt-1">';
+                    allRoomMembers.forEach(member => {
+                        if (presentCleaners.includes(member)) {
+                            attendanceHtml += `<li class="text-green-700 font-medium text-xs">✓ ${member}</li>`;
+                        } else {
+                            attendanceHtml += `<li class="text-red-700 font-bold bg-red-50 px-2 py-0.5 rounded inline-block text-xs">✗ ${member} (Absent)</li><br>`;
+                        }
+                    });
+                    attendanceHtml += '</ul>';
+
+                    const tr = document.createElement('tr');
+                    tr.className = "hover:bg-blue-50 transition";
+                    tr.innerHTML = `
+                        <td class="py-4 px-4 font-bold text-gray-800 align-top">Rm ${report.room}</td>
+                        <td class="py-4 px-4 text-gray-600 align-top">${report.date}</td>
+                        <td class="py-4 px-4 text-sm font-semibold text-gray-700 align-top">${report.assignedArea}</td>
+                        <td class="py-4 px-4 align-top">${attendanceHtml}</td>
+                        <td class="py-4 px-4 text-xs italic text-gray-500 align-top">${report.notes}</td>
+                        <td class="py-4 px-4 font-bold align-top">${statusDot}</td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            }
+        }
+
+        function renderRoomList() {
+            const listEl = document.getElementById('room-list');
+            listEl.innerHTML = '';
+            roomData.forEach(room => {
+                const li = document.createElement('li');
+                let activeClass = currentRoomId === room.id ? 'bg-blue-600 text-white shadow-md' : 'bg-white hover:bg-blue-50 border-gray-100 text-gray-700';
+                let statusColors = room.status === 'Cleaned' ? 'bg-green-100 text-green-700' : (room.status === 'Rejected' ? 'bg-red-100 text-red-700' : 'bg-gray-200 text-gray-600');
+                
+                li.className = `p-5 rounded-2xl cursor-pointer transition-all flex justify-between items-center border shadow-sm ${activeClass}`;
+                li.onclick = () => selectRoom(room.id);
+                li.innerHTML = `
+                    <div class="font-bold text-lg">Room ${room.id}</div>
+                    <span class="text-[10px] font-bold uppercase px-3 py-1.5 rounded-lg ${currentRoomId === room.id ? 'bg-white/20 text-white' : statusColors}">${room.status}</span>
+                `;
+                listEl.appendChild(li);
+            });
+        }
+
+        function selectRoom(id) {
+            currentRoomId = id;
+            const room = roomData.find(r => r.id === id);
+            if (window.innerWidth < 1024) roomListContainer.classList.add('hidden');
+            trackerPanel.classList.remove('hidden');
+            currentRoomTitle.textContent = `Room ${room.id}`;
+            cleanerCheckboxes.innerHTML = room.names.map(name => `
+                <label class="flex items-center space-x-3 cursor-pointer p-3 bg-white rounded-xl border border-gray-200">
+                    <input type="checkbox" value="${name}" class="cleaner-cb form-checkbox h-6 w-6 text-blue-600 rounded">
+                    <span class="font-bold flex-1 truncate">${name}</span>
+                </label>
+            `).join('');
+            cleaningDate.value = new Date().toISOString().split('T')[0];
+            assignedAreaInput.value = "";
+            notesInput.value = "";
+            imageUpload.value = "";
+            selectedFiles = [];
+            previewContainer.innerHTML = '';
+            feedbackContainer.classList.add('hidden');
+            renderRoomList();
+        }
+
+        imageUpload.addEventListener('change', (e) => {
+            selectedFiles = Array.from(e.target.files);
+            if (selectedFiles.length > 5) { showToast("Max 5 images allowed.", "error"); selectedFiles = []; imageUpload.value = ""; }
+            previewContainer.innerHTML = '';
+            selectedFiles.forEach(file => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    previewContainer.innerHTML += `<img src="${e.target.result}" class="image-preview shadow-md rounded-lg">`;
+                };
+                reader.readAsDataURL(file);
+            });
+        });
+
+        submitBtn.addEventListener('click', async () => {
+            const dateVal = cleaningDate.value;
+            const checkedCleaners = Array.from(document.querySelectorAll('.cleaner-cb:checked')).map(cb => cb.value);
+
+            if (!dateVal || checkedCleaners.length === 0 || selectedFiles.length === 0) {
+                return showToast("Please fill the date, select cleaners, and upload at least 1 photo.", "error");
+            }
+
+            submitBtn.disabled = true;
+            btnText.innerHTML = '<span class="loader border-white"></span> Inspecting & Saving Online...';
+
+            try {
+                const reader = new FileReader();
+                reader.readAsDataURL(selectedFiles[0]);
+                reader.onload = async () => {
+                    const base64Data = reader.result.split(',')[1];
+                    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${SYSTEM_VERIFICATION_KEY}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ contents: [{ parts: [
+                            { text: "Review these images of a room. Is it clean and organized? Respond STRICTLY with 'YES' or 'NO' followed by a short reason." },
+                            { inlineData: { mimeType: selectedFiles[0].type, data: base64Data } }
+                        ]}] })
+                    });
+
+                    const data = await response.json();
+                    const aiResponse = data.candidates[0].content.parts[0].text.trim();
+                    const isClean = aiResponse.toUpperCase().startsWith("YES");
+
+                    // Save record straight to Firebase Cloud Database (accessible on any device)
+                    await db.collection("submissions").add({
+                        room: currentRoomId,
+                        date: dateVal,
+                        cleaners: checkedCleaners.join(', '),
+                        assignedArea: assignedAreaInput.value || 'None Specified',
+                        notes: notesInput.value || 'None',
+                        status: isClean ? 'Passed' : 'Failed',
+                        timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+
+                    feedbackContainer.classList.remove('hidden');
+                    feedbackContainer.className = `mt-6 p-5 rounded-2xl border ${isClean ? 'bg-green-50 text-green-900' : 'bg-red-50 text-red-900'}`;
+                    feedbackText.innerHTML = `<strong>${isClean ? '✅ Passed' : '❌ Failed'}:</strong> ${aiResponse}`;
+                    showToast(isClean ? "Saved & Verified Online!" : "Submitted, but failed inspection.", isClean ? "success" : "error");
+                    submitBtn.disabled = false;
+                    btnText.textContent = 'Submit Tracker & Verify';
+                };
+            } catch (err) {
+                showToast("Cloud sync or verification failed.", "error");
+                submitBtn.disabled = false;
+                btnText.textContent = 'Submit Tracker & Verify';
+            }
+        });
+
+        renderRoomList();
+    </script>
+</body>
+</html>
